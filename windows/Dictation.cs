@@ -6,6 +6,7 @@ using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -58,7 +59,7 @@ internal sealed class Microphone : IDisposable
     internal Action<byte[]> Audio;
     internal IntPtr Handle { get { return handle; } }
 
-    internal void Start(IntPtr window)
+    internal void Start(IntPtr window, string device)
     {
         var format = new Native.WaveFormat {
             FormatTag = 1, Channels = 1, SamplesPerSecond = 16000,
@@ -66,7 +67,7 @@ internal sealed class Microphone : IDisposable
         };
         try
         {
-            Check(Native.waveInOpen(out handle, UInt32.MaxValue, ref format, window, IntPtr.Zero, 0x10000));
+            Check(Native.waveInOpen(out handle, MicrophoneDevices.Resolve(device), ref format, window, IntPtr.Zero, 0x10000));
             for (int index = 0; index < 4; index++)
             {
                 var buffer = new Buffer();
@@ -154,6 +155,10 @@ internal sealed class DictationWindow : Form
     private Microphone microphone;
     private IntPtr target, focus;
     private bool ready, stopping, interrupted;
+    private bool hotkeyRegistered;
+    private SettingsWindow settingsWindow;
+    private string lastTranscript = "";
+    private ToolStripMenuItem languageMenu, dictateMenu, statusMenu;
     private string committed = "";
     private string partial = "";
     private string displayed = "";
@@ -161,17 +166,45 @@ internal sealed class DictationWindow : Form
     internal DictationWindow()
     {
         ShowInTaskbar = false;
-        var menu = new ContextMenuStrip();
-        menu.Items.Add("Start / stop (Ctrl+Alt+D)", null, delegate { Toggle(); });
-        menu.Items.Add("Sozlamalar…", null, delegate { OpenSettings(); });
-        menu.Items.Add("Exit", null, delegate { Close(); });
         brandIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? (Icon)SystemIcons.Application.Clone();
+        var menu = new ContextMenuStrip { Renderer = new STMenuRenderer(), ShowImageMargin = true };
+        statusMenu = new ToolStripMenuItem("ST · tayyor") { Enabled = false };
+        menu.Items.Add(statusMenu);
+        menu.Items.Add(new ToolStripSeparator());
+        dictateMenu = new ToolStripMenuItem("Diktovkani boshlash", STMenuRenderer.Image("mic"), delegate { Toggle(); });
+        menu.Items.Add(dictateMenu);
+        menu.Items.Add("Oxirgi matndan nusxa olish", STMenuRenderer.Image("copy"), delegate {
+            try { if (lastTranscript.Length > 0) Clipboard.SetText(lastTranscript); }
+            catch (Exception error) { Notice(error.Message); }
+        });
+        languageMenu = new ToolStripMenuItem("Til", STMenuRenderer.Image("language"));
+        menu.Items.Add(languageMenu);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Sozlamalar…", STMenuRenderer.Image("general"), delegate { OpenSettings(); });
+        menu.Items.Add("Chiqish", STMenuRenderer.Image("exit"), delegate { Close(); });
+        menu.Opening += delegate {
+            statusMenu.Text = microphone != null ? "ST · tinglayapti" : stopping ? "ST · yakunlanmoqda" : ready ? "ST · tayyor" : "ST · yuklanmoqda";
+            dictateMenu.Text = (microphone != null ? "Diktovkani to‘xtatish" : "Diktovkani boshlash") + " (" + Hotkey.Format(settings.Modifiers, settings.Key) + ")";
+            dictateMenu.Enabled = ready && !stopping;
+            menu.Items[3].Enabled = lastTranscript.Length > 0;
+            languageMenu.Text = "Til · " + LanguagePacks.Name(settings.Language);
+            languageMenu.DropDownItems.Clear();
+            foreach (string code in LanguagePacks.Available())
+            {
+                string chosen = code;
+                var item = new ToolStripMenuItem(LanguagePacks.Name(code)) { Checked = code == settings.Language };
+                item.Click += delegate {
+                    if (microphone != null || stopping) return;
+                    var next = settings.Copy(); next.Language = chosen;
+                    string error = ApplySettings(next, StartupSetting.Enabled());
+                    if (error != null) Notice(error);
+                };
+                languageMenu.DropDownItems.Add(item);
+            }
+        };
         tray = new NotifyIcon { Icon = brandIcon, Text = "ST", ContextMenuStrip = menu, Visible = true };
-        if (!Native.RegisterHotKey(Handle, 1, 0x4000 | 0x0001 | 0x0002, (uint)Keys.D))
-        {
-            tray.Dispose();
-            throw new InvalidOperationException("Ctrl+Alt+D is already in use.");
-        }
+        hotkeyRegistered = Native.RegisterHotKey(Handle, 1, 0x4000 | settings.Modifiers, (uint)settings.Key);
+        if (!hotkeyRegistered) Notice("Diktovka tugmalari band. Sozlamalarda boshqasini tanlang.");
         inline = new InlineInput();
         inline.IgnoreMouseAt = indicator.ContainsScreenPoint;
         indicator.CancelRequested = CancelRecording;
@@ -185,16 +218,50 @@ internal sealed class DictationWindow : Form
 
     protected override void SetVisibleCore(bool value) { base.SetVisibleCore(false); }
 
-    private void OpenSettings()
+    internal void OpenSettings()
     {
         if (microphone != null || stopping) { Notice("Avval diktovkani to‘xtating."); return; }
-        using (var window = new SettingsWindow(settings))
+        if (settingsWindow != null) { settingsWindow.Activate(); return; }
+        using (var window = new SettingsWindow(settings, ApplySettings))
         {
-            if (window.ShowDialog() == DialogResult.OK)
+            settingsWindow = window;
+            try { window.ShowDialog(); }
+            finally { settingsWindow = null; }
+        }
+    }
+
+    private string ApplySettings(TinySettings next, bool startup)
+    {
+        bool changed = !hotkeyRegistered || next.Modifiers != settings.Modifiers || next.Key != settings.Key;
+        bool oldRegistered = hotkeyRegistered;
+        bool oldStartup = false, startupChanged = false;
+        if (changed)
+        {
+            if (hotkeyRegistered) Native.UnregisterHotKey(Handle, 1);
+            hotkeyRegistered = Native.RegisterHotKey(Handle, 1, 0x4000 | next.Modifiers, (uint)next.Key);
+            if (!hotkeyRegistered)
             {
-                settings = window.Result;
-                Notice("Sozlamalar saqlandi.");
+                if (oldRegistered) hotkeyRegistered = Native.RegisterHotKey(Handle, 1, 0x4000 | settings.Modifiers, (uint)settings.Key);
+                return "Bu tugmalar band. Boshqa birikmani tanlang.";
             }
+        }
+        try
+        {
+            oldStartup = StartupSetting.Enabled();
+            if (oldStartup != startup) { StartupSetting.SetEnabled(startup); startupChanged = true; }
+            next.Save(); settings = next;
+            Notice("Sozlamalar saqlandi.");
+            return null;
+        }
+        catch (Exception error)
+        {
+            if (startupChanged) { try { StartupSetting.SetEnabled(oldStartup); } catch (Exception) { } }
+            if (changed)
+            {
+                Native.UnregisterHotKey(Handle, 1);
+                hotkeyRegistered = oldRegistered && Native.RegisterHotKey(Handle, 1, 0x4000 | settings.Modifiers, (uint)settings.Key);
+            }
+            return "Saqlab bo‘lmadi: " + error.Message;
         }
     }
 
@@ -254,7 +321,11 @@ internal sealed class DictationWindow : Form
 
     protected override void WndProc(ref Message message)
     {
-        if (message.Msg == 0x0312 && message.WParam.ToInt32() == 1) Toggle();
+        if (message.Msg == 0x0312 && message.WParam.ToInt32() == 1)
+        {
+            if (settingsWindow != null) settingsWindow.CaptureRegistered(settings.Modifiers, settings.Key);
+            else Toggle();
+        }
         if (message.Msg == 0x03C0 && microphone != null && message.WParam == microphone.Handle)
         {
             try { microphone.Drain(true); }
@@ -280,7 +351,7 @@ internal sealed class DictationWindow : Form
         {
             LanguagePack pack = LanguagePacks.Find(settings.Language);
             commands.Add("START " + Uri.EscapeDataString(settings.Language) + " " + settings.Script + " " + (pack == null ? "-" : pack.Id));
-            microphone.Start(Handle);
+            microphone.Start(Handle, settings.Microphone);
             indicator.BeginAt(target);
             tray.Text = "ST - tinglayapti";
         }
@@ -347,7 +418,7 @@ internal sealed class DictationWindow : Form
             case 'R':
                 ready = true;
                 tray.Text = "ST - tayyor";
-                Notice("Ctrl+Alt+D: jonli diktovka");
+                Notice(Hotkey.Format(settings.Modifiers, settings.Key) + ": jonli diktovka");
                 break;
             case 'C':
                 committed += (committed.Length > 0 ? " " : "") + text;
@@ -367,6 +438,7 @@ internal sealed class DictationWindow : Form
                 break;
             case 'D':
                 indicator.Dismiss();
+                if (!interrupted && committed.Length > 0) lastTranscript = committed;
                 if (!interrupted && stopping)
                 {
                     partial = "";
@@ -387,7 +459,7 @@ internal sealed class DictationWindow : Form
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
-        Native.UnregisterHotKey(Handle, 1);
+        if (hotkeyRegistered) Native.UnregisterHotKey(Handle, 1);
         if (inline != null) inline.Dispose();
         indicator.Dispose();
         if (microphone != null) microphone.Dispose();
@@ -398,16 +470,55 @@ internal sealed class DictationWindow : Form
             worker.Dispose();
         }
         tray.Visible = false;
+        if (tray.ContextMenuStrip != null) tray.ContextMenuStrip.Dispose();
         tray.Dispose();
         brandIcon.Dispose();
         base.OnFormClosed(e);
     }
 
     [STAThread]
-    public static void Main()
+    public static void Main(string[] args)
     {
+        if (args.Length == 2 && args[0] == "--set-shortcut-id")
+        {
+            try { ShellIdentity.Shortcut(args[1]); }
+            catch (Exception) { Environment.ExitCode = 1; }
+            return;
+        }
+        ShellIdentity.Initialize();
         Application.EnableVisualStyles();
-        try { Application.Run(new DictationWindow()); }
+        bool created;
+        using (var mutex = new Mutex(true, @"Local\STSpeechToText", out created))
+        try
+        {
+            bool background = Array.IndexOf(args, "--background") >= 0;
+            bool showSettings = !background;
+            if (!created)
+            {
+                if (!background)
+                {
+                    for (int attempt = 0; attempt < 20; attempt++)
+                    {
+                        try { using (var signal = EventWaitHandle.OpenExisting(@"Local\STSpeechToTextSettings")) signal.Set(); break; }
+                        catch (WaitHandleCannotBeOpenedException) { Thread.Sleep(100); }
+                    }
+                }
+                return;
+            }
+            using (var signal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\STSpeechToTextSettings"))
+            using (var window = new DictationWindow())
+            {
+                var wait = ThreadPool.RegisterWaitForSingleObject(signal, delegate { window.RequestSettings(); }, null, Timeout.Infinite, false);
+                try
+                {
+                    if (showSettings) window.BeginInvoke(new MethodInvoker(window.OpenSettings));
+                    Application.Run(window);
+                }
+                finally { wait.Unregister(null); }
+            }
+        }
         catch (Exception error) { MessageBox.Show(error.Message, "ST"); }
     }
+
+    private void RequestSettings() { Post(OpenSettings); }
 }

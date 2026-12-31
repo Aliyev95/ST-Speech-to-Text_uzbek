@@ -9,14 +9,14 @@ $nodeVersion = & node --version
 if ($nodeVersion -notmatch '^v(\d+)' -or [int]$Matches[1] -lt 24) { throw 'Node.js 24+ is required.' }
 $build = Join-Path $PSScriptRoot 'build'
 New-Item -ItemType Directory -Path $build -Force | Out-Null
-$sources = @('AssemblyInfo.cs','Dictation.cs','InlineInput.cs','RecordingIndicator.cs','Settings.cs','LanguagePacks.cs') |
+$sources = @('AssemblyInfo.cs','Dictation.cs','InlineInput.cs','RecordingIndicator.cs','Settings.cs','SettingsWindow.cs','TrayStyle.cs','ShellIdentity.cs','LanguagePacks.cs') |
     ForEach-Object { Join-Path $PSScriptRoot $_ }
 $exe = Join-Path $build 'ST.exe'
 $icon = Join-Path $PSScriptRoot 'st.ico'
 $logo = Join-Path $PSScriptRoot 'st-android-brand.png'
 & $compiler /nologo /codepage:65001 /target:winexe /optimize+ /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/win32icon:$icon" "/resource:$logo,STLogo" "/out:$exe" @sources
 if ($LASTEXITCODE -ne 0) { throw 'C# compilation failed.' }
-foreach ($name in @('live-worker.js','language-id.js','text-formats.js','tinyasr.wasm','uz.tzf.gz','en-ru-uk.tzf.gz','silero_vad.onnx.gz','tinylid.bin.gz')) {
+foreach ($name in @('st.ico','live-worker.js','language-id.js','text-formats.js','tinyasr.wasm','uz.tzf.gz','en-ru-uk.tzf.gz','silero_vad.onnx.gz','tinylid.bin.gz')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $build $name) -Force
 }
 & node (Join-Path $PSScriptRoot 'text-formats.js')

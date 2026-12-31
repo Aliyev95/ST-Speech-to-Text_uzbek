@@ -10,12 +10,13 @@ if ($LASTEXITCODE -ne 0) { throw 'Android engine smoke test failed.' }
 $artifacts = Join-Path $root 'artifacts'
 $stage = Join-Path $artifacts ('work-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
-foreach ($file in @('ST.exe','live-worker.js','language-id.js','text-formats.js','tinyasr.wasm','uz.tzf.gz','en-ru-uk.tzf.gz','silero_vad.onnx.gz','tinylid.bin.gz')) {
+foreach ($file in @('ST.exe','st.ico','live-worker.js','language-id.js','text-formats.js','tinyasr.wasm','uz.tzf.gz','en-ru-uk.tzf.gz','silero_vad.onnx.gz','tinylid.bin.gz')) {
     Copy-Item -LiteralPath (Join-Path $root ("windows/build/" + $file)) -Destination (Join-Path $stage $file)
 }
 Copy-Item -LiteralPath (Join-Path $root '.cache/node/node.exe') -Destination (Join-Path $stage 'node.exe')
 Copy-Item -LiteralPath (Join-Path $root '.cache/node/LICENSE') -Destination (Join-Path $stage 'NODE-LICENSE.txt')
 Copy-Item -LiteralPath (Join-Path $root 'windows/README.md') -Destination (Join-Path $stage 'README.md')
+Copy-Item -LiteralPath (Join-Path $root 'windows/register-start-menu.ps1') -Destination (Join-Path $stage 'register-start-menu.ps1')
 foreach ($file in @('LICENSE','THIRD_PARTY_NOTICES.md')) {
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
 }
