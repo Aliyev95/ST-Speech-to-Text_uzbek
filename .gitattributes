@@ -1,0 +1,9 @@
+* text=auto
+*.png binary
+*.ico binary
+*.wasm binary
+*.onnx binary
+*.bin binary
+*.gz binary
+*.apk binary
+*.zip binary

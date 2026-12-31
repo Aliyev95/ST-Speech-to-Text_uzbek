@@ -1,0 +1,32 @@
+# Generated assets and build outputs
+.cache/
+artifacts/
+windows/build/
+android/build/
+windows/*.tzf.gz
+windows/*.onnx.gz
+windows/*.bin.gz
+windows/tinyasr.wasm
+android/assets/*.tzf
+android/assets/*.onnx
+android/assets/*.bin
+android/assets/*.wasm
+
+# Executables, signing material, and local configuration
+*.exe
+*.apk
+*.idsig
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+*.log
+.env
+.env.*
+local.properties
+.idea/
+.vscode/
+*.user
+Thumbs.db
+Desktop.ini
