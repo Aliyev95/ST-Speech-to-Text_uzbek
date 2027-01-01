@@ -6,7 +6,7 @@ ST is a local voice-dictation application for Windows and Android, powered by Ti
 
 [O‘zbekcha qo‘llanma](README.uz.md) · [Build and release notes](docs/RELEASING.md)
 
-[Download the latest release](https://github.com/Aliyev95/ST-Speech-to-Text_uzbek/releases)
+[Visit the ST website](https://aliyev95.github.io/ST-Speech-to-Text_uzbek/) · [Download the latest release](https://github.com/Aliyev95/ST-Speech-to-Text_uzbek/releases)
 
 ## Platforms
 

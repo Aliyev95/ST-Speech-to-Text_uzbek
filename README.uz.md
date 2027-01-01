@@ -4,7 +4,7 @@ ST Windows va Android uchun qurilmaning o‘zida ishlaydigan ovozli diktovka das
 
 [English](README.md) · [Yig‘ish va tarqatish](docs/RELEASING.md)
 
-[Tayyor dasturlarni yuklab olish](https://github.com/Aliyev95/ST-Speech-to-Text_uzbek/releases)
+[ST veb-sayti](https://aliyev95.github.io/ST-Speech-to-Text_uzbek/) · [Tayyor dasturlarni yuklab olish](https://github.com/Aliyev95/ST-Speech-to-Text_uzbek/releases)
 
 ## Ishlatish
 
